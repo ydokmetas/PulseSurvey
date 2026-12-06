@@ -139,6 +139,64 @@ to reproduce a failure locally. To match the CI scan policy, run
 `docker compose run --rm -e TRIVY_IGNORE_UNFIXED=true scan`. The regular local
 scan includes findings that have no published fix.
 
+## Deploy to AWS from your machine
+
+Run these commands from the repository root. You’ll need AWS CLI 2.32.0 or
+newer, Terraform 1.15.8 (the version used in CI), Docker with Linux Arm64
+build support, `uv`, `jq`, `curl`, and `python3`. The S3 state bucket
+configured in `terraform/backend.tf` must already exist. Use an AWS identity
+with access to that bucket and permission to manage the app stack.
+
+### Sign in and initialize Terraform
+
+```sh
+export AWS_REGION=eu-central-1
+aws login --region eu-central-1
+aws sts get-caller-identity
+terraform -chdir=terraform init -lockfile=readonly
+```
+
+Complete the browser sign-in and confirm the caller is in the AWS account
+that owns the PulseSurvey stack. If you use a named AWS profile, set
+`AWS_PROFILE` before running the commands. If your session expires, run
+`aws login` again. [AWS CLI sign-in guide](https://docs.aws.amazon.com/signin/latest/userguide/command-line-sign-in.html)
+
+### Build and deploy
+
+Deploy from a clean checkout of the commit you want to release. The script
+tags the API image with that commit’s SHA and reuses the image if it already
+exists in ECR.
+
+```sh
+sh scripts/build-lambda-worker.sh
+bash scripts/deploy-aws.sh
+```
+
+The script applies the Terraform stack, publishes the API image as needed,
+runs the database migration before the first ECS startup, and tests that a
+survey reaches the dashboard. It prints the public app URL when it finishes.
+Open `/user` for the survey or `/manager` for the dashboard.
+
+### Tear down the AWS stack
+
+Sign in and initialize Terraform as shown above if you’re in a fresh checkout
+or shell. **Teardown deletes the RDS database and all AWS survey responses
+without a final snapshot.** It also deletes the app’s ECR images. The S3 state
+bucket is managed separately.
+
+```sh
+sh scripts/build-lambda-worker.sh
+terraform -chdir=terraform destroy -lock-timeout=5m
+```
+
+Building the Lambda ZIP gives Terraform the file it needs to evaluate the
+configuration. Review the destroy plan and type `yes` only if you want to
+delete those resources. Then check that app state is empty.
+
+```sh
+terraform -chdir=terraform state list
+```
+
 ## Troubleshooting
 
 | What you see | What to check |

@@ -31,7 +31,7 @@ jobs:
           while IFS= read -r -d '' path; do
             case "$path" in
               .github/workflows/ci.yml) app=true; terraform=true ;;
-              terraform/*|scripts/build-lambda-worker.sh|scripts/deploy-aws.sh|.github/workflows/aws-*.yml) terraform=true ;;
+              terraform/*|scripts/build-lambda-worker.sh|scripts/deploy-aws.sh) terraform=true ;;
               *.md) ;;
               *) app=true ;;
             esac
