@@ -38,6 +38,12 @@ resource "aws_iam_role_policy" "github_infrastructure" {
         Resource = [for path in ["apis", "apis/*", "vpclinks", "vpclinks/*", "tags/*"] : "arn:aws:apigateway:${local.deploy_region}::/${path}"]
       },
       {
+        # API Gateway separately authorizes tags supplied when a VPC link or stage is created.
+        Effect   = "Allow"
+        Action   = "apigateway:TagResource"
+        Resource = [for path in ["vpclinks", "vpclinks/*", "apis/*/stages", "apis/*/stages/*"] : "arn:aws:apigateway:${local.deploy_region}::/${path}"]
+      },
+      {
         Effect    = "Allow"
         Action    = "elasticloadbalancing:Describe*"
         Resource  = "*"
@@ -87,11 +93,16 @@ resource "aws_iam_role_policy" "github_infrastructure" {
         Effect = "Allow"
         Action = [
           "rds:CreateDBInstance", "rds:ModifyDBInstance", "rds:RebootDBInstance", "rds:DeleteDBInstance",
-          "rds:DescribeDBInstances", "rds:CreateDBSubnetGroup", "rds:ModifyDBSubnetGroup",
+          "rds:CreateDBSubnetGroup", "rds:ModifyDBSubnetGroup",
           "rds:DescribeDBSubnetGroups", "rds:DeleteDBSubnetGroup",
           "rds:AddTagsToResource", "rds:RemoveTagsFromResource", "rds:ListTagsForResource",
         ]
         Resource = [local.mysql_instance, "arn:aws:rds:${local.regional_account}:subgrp:pulsesurvey"]
+      },
+      {
+        Effect   = "Allow"
+        Action   = "rds:DescribeDBInstances"
+        Resource = "arn:aws:rds:${local.regional_account}:db:*"
       },
       {
         Effect    = "Allow"
