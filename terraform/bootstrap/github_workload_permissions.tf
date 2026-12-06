@@ -8,9 +8,9 @@ locals {
   boundary_name  = "pulsesurvey-workload-boundary"
   boundary_arn   = "arn:aws:iam::${local.deploy_account}:policy/${local.boundary_name}"
   service_linked_services = [
-    "apigateway.amazonaws.com",
     "ecs.amazonaws.com",
     "elasticloadbalancing.amazonaws.com",
+    "ops.apigateway.amazonaws.com",
     "rds.amazonaws.com",
   ]
 }
