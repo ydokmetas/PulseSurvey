@@ -46,10 +46,19 @@ jobs:
           terraform_version: "1.15.8"
           terraform_wrapper: false
 
+      - name: Set up uv for the Lambda package
+        if: steps.changes.outputs.terraform == 'true' && hashFiles('terraform/worker.tf') != ''
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+
       - name: Check Terraform formatting and configuration
         if: steps.changes.outputs.terraform == 'true'
         run: |
           terraform fmt -check -recursive terraform
+          if [[ -f terraform/worker.tf ]]; then
+            sh scripts/build-lambda-worker.sh
+          fi
           for root in terraform terraform/bootstrap; do
             terraform -chdir="$root" init -backend=false -input=false -lockfile=readonly
             terraform -chdir="$root" validate
