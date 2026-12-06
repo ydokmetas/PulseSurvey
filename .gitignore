@@ -3,3 +3,6 @@
 **/.venv/
 **/__pycache__/
 .ruff_cache/
+/terraform/**/.terraform/
+/terraform/**/*.tfstate
+/terraform/**/*.tfstate.*
