@@ -1,5 +1,9 @@
+import json
 import os
+from functools import cache
 from pathlib import Path
+
+import boto3
 
 
 def _credential(name: str) -> str:
@@ -13,11 +17,23 @@ def _credential(name: str) -> str:
     return value
 
 
+@cache
+def _secrets_manager_client():
+    return boto3.client("secretsmanager")
+
+
 def connection_options() -> dict:
+    if secret_arn := os.getenv("DB_SECRET_ARN"):
+        secret = _secrets_manager_client().get_secret_value(SecretId=secret_arn)
+        credentials = json.loads(secret["SecretString"])
+        user, password = credentials["username"], credentials["password"]
+    else:
+        user, password = _credential("DB_USER"), _credential("DB_PASSWORD")
+
     options = {
         "host": os.environ["DB_HOST"],
-        "user": _credential("DB_USER"),
-        "password": _credential("DB_PASSWORD"),
+        "user": user,
+        "password": password,
         "database": os.environ["DB_NAME"],
         "port": int(os.getenv("DB_PORT", "3306")),
         "connect_timeout": 5,
