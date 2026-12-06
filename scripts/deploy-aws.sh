@@ -39,7 +39,7 @@ fi
 
 repository=$("${tf[@]}" output -raw api_repository_url)
 repository_name=${repository#*/}
-image_tag="${GITHUB_SHA:?GITHUB_SHA is required}"
+image_tag=$(git rev-parse HEAD)
 image_error="$work_dir/ecr-error"
 if ! digest=$(aws ecr describe-images --repository-name "$repository_name" \
     --image-ids "imageTag=$image_tag" --query 'imageDetails[0].imageDigest' --output text 2>"$image_error"); then
@@ -97,6 +97,3 @@ with pymysql.connect(**connection_options()) as conn, conn.cursor() as cursor:
 ' "$department"
 
 printf 'PulseSurvey is available at %s\n' "$app_url"
-if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    printf '[Employee survey](%s/user) · [Manager dashboard](%s/manager)\n' "$app_url" "$app_url" >> "$GITHUB_STEP_SUMMARY"
-fi
