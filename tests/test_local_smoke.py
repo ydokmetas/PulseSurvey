@@ -1,16 +1,14 @@
-"""Exercise the running local API, SQS queue, worker, and database."""
+"""Exercise the running API, SQS queue, worker, and database."""
 
 import json
+import os
 import time
 import unittest
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-import pymysql
-
-from db_config import connection_options
-
-BASE_URL = "http://127.0.0.1:8000"
+REMOTE_URL = os.getenv("PULSESURVEY_SMOKE_URL")
+BASE_URL = REMOTE_URL or "http://127.0.0.1:8000"
 
 
 def request_json(path, payload=None, *, timeout=5):
@@ -30,7 +28,11 @@ class LocalSmokeTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(health["database"], "connected")
 
-        department = f"Smoke-test-{uuid4().hex}"
+        department = (
+            os.environ["PULSESURVEY_SMOKE_DEPARTMENT"]
+            if REMOTE_URL
+            else f"Smoke-test-{uuid4().hex}"
+        )
         passed = False
         try:
             status, _ = request_json("/survey", {"department": department, "score": 5})
@@ -62,10 +64,14 @@ class LocalSmokeTest(unittest.TestCase):
 
             self.fail(
                 f"{department} was queued but did not reach the dashboard within 30 seconds. "
-                "Check docker compose logs api worker localstack mysql."
+                "Check the API and worker logs."
             )
         finally:
-            if passed:
+            if passed and not REMOTE_URL:
+                import pymysql
+
+                from db_config import connection_options
+
                 with pymysql.connect(**connection_options()) as conn:
                     with conn.cursor() as cursor:
                         cursor.execute(
