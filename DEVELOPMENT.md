@@ -123,8 +123,10 @@ Compose recreates the API and worker from the built images and waits for the API
 
 ## On GitHub
 
-Every pull request runs [Pull request checks](.github/workflows/ci.yml) in this
-order:
+Every pull request reports **Verify PulseSurvey**. The
+[workflow](.github/workflows/ci.yml) selects checks based on the files changed.
+Terraform changes run formatting and validate both Terraform roots without
+AWS credentials. App changes run the following checks:
 
 1. Check Python formatting and lint with Ruff, then run the unit tests.
 2. Build both application images and scan them with Trivy. High or critical
