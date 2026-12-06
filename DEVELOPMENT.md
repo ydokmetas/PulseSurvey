@@ -1,0 +1,190 @@
+# Local Development
+
+You’ll run PulseSurvey, submit a survey, and see the result on the manager dashboard. You only need a running Docker engine with Docker Compose. Run the commands from the repository root.
+
+On Windows, use WSL2 with Docker Desktop’s WSL integration enabled so commands like `chmod` and `id` use Linux permissions and user IDs.
+
+## Run PulseSurvey for the first time
+
+### Set up your local passwords
+
+If you already have a `.env` file, keep it. Otherwise, create it from the example.
+
+```sh
+cp .env.example .env
+chmod 600 .env
+```
+
+Open `.env` and fill in `MYSQL_ROOT_PASSWORD` and `DB_PASSWORD` with two different strong passwords. If you have OpenSSL, run `openssl rand -hex 32` once for each password. The sample `DB_USER` works with a fresh database. Git ignores `.env`, so only the example belongs in the repo.
+
+Compose reads the credentials from `.env` and gives the containers secret files to read. The database address and other service settings are already in `docker-compose.yml`.
+
+### Start the stack and submit a survey
+
+```sh
+docker compose up --build -d
+docker compose ps -a
+```
+
+The `migrate` and `queue-init` jobs create the database table and local queue. Both should show `Exited (0)`. That means they finished successfully. The API and worker start after those jobs finish.
+
+1. Open the employee survey, pick a department, and submit a score of **5**. [Employee survey](http://localhost:8000/user)
+2. Open the manager dashboard and click **Refresh Summary**. Give the worker a moment to save the response. If this is the department’s only response, the dashboard shows **100.0% Positive**. [Manager dashboard](http://localhost:8000/manager)
+
+## Make a change and try it
+
+```mermaid
+flowchart TD
+    A["Edit and save"] --> B{"Is Watch running?"}
+    B -->|Yes| C["Watch applies the change"]
+    B -->|No| D["Rebuild the affected service"]
+    C --> E["Try the change"]
+    D --> E
+    E -->|Keep working| A
+    E -->|Ready to push| F["Run the pre-push script"]
+    F -->|A check fails| A
+    F -->|Checks pass| G["Review your diff and push"]
+```
+
+### Let Compose Watch apply edits
+
+Run this in a dedicated terminal with Docker Compose 2.23.0 or newer. [Compose Watch documentation](https://docs.docker.com/compose/how-tos/file-watch/)
+
+```sh
+docker compose watch
+```
+
+| When you edit | What happens |
+| --- | --- |
+| `app/index.html` or `app/manager.html` | Watch copies the page into the API container. Refresh the browser to see the change. |
+| `app/main.py` or `worker/handler.py` | Watch copies the file and restarts that service. |
+| `db_config.py` | Watch copies the file and restarts both services. |
+| A service’s Dockerfile, `pyproject.toml`, or `uv.lock` | Watch rebuilds and replaces that service. |
+
+Press **Ctrl+C** to stop Watch before running the pre-push checks. Also stop Watch before applying changes to `docker-compose.yml` or `app/migrate.py`, then run `docker compose up --build -d`.
+
+### Rebuild manually
+
+If Watch is off, rerun the command that matches your change. There’s no need to stop the stack first.
+
+| What changed | Command |
+| --- | --- |
+| API or HTML | `docker compose up --build -d api` |
+| Worker | `docker compose up --build -d worker` |
+| Shared code, migration, or Compose settings | `docker compose up --build -d` |
+
+Docker reuses the parts of the build that are still current. When you’re done for the day, `docker compose down` stops the stack and keeps your local survey responses.
+
+## Before you push
+
+```sh
+./scripts/pre-push.sh
+```
+
+This runs formatting and lint checks, unit tests, image builds and scans, and a smoke test. The smoke test still runs if Trivy fails, and the script reports failure at the end. The stack stays running. For UI changes, also repeat the browser walkthrough above.
+
+### Rerun formatting, lint, or unit tests
+
+```sh
+docker compose run --rm --build checks
+```
+
+For unit tests alone, use:
+
+```sh
+docker compose run --rm --build checks python -m unittest discover -s tests/unit -v
+```
+
+The checks container sees your current source and test files through bind mounts. When Ruff reports formatting differences, use the existing checks image to format the files on your machine, then rerun the checks.
+
+```sh
+docker compose run --rm --user "$(id -u):$(id -g)" checks ruff format --no-cache app worker db_config.py tests
+docker compose run --rm checks
+```
+
+### Rerun the build and image scan
+
+```sh
+docker compose config --quiet
+docker compose build
+docker compose run --rm scan
+```
+
+If both application images already include your latest changes, skip the build. Trivy reads both local images through the Docker socket, caches its vulnerability database, and reports failure for high or critical findings. [Trivy container documentation](https://www.trivy.dev/docs/latest/getting-started/installation/)
+
+### Rerun the smoke test
+
+```sh
+docker compose up -d --wait --wait-timeout 120 --force-recreate api worker
+docker compose exec -T api python - < tests/test_local_smoke.py
+```
+
+Compose recreates the API and worker from the built images and waits for the API health check, which also checks MySQL. The test submits a synthetic score of 5 and waits up to 30 seconds for a positive response to appear on the dashboard. A passing test deletes its own response. A failed or interrupted test may leave a row for debugging.
+
+## On GitHub
+
+Every pull request runs [Pull request checks](.github/workflows/ci.yml) in this
+order:
+
+1. Check Python formatting and lint with Ruff, then run the unit tests.
+2. Build both application images and scan them with Trivy. High or critical
+   findings with a published fix fail CI.
+3. Start Compose with temporary database credentials, check `/health`, then
+   run the survey smoke test.
+
+Find the results in the pull request’s **Checks** tab. Use the commands above
+to reproduce a failure locally. To match the CI scan policy, run
+`docker compose run --rm -e TRIVY_IGNORE_UNFIXED=true scan`. The regular local
+scan includes findings that have no published fix.
+
+## Troubleshooting
+
+| What you see | What to check |
+| --- | --- |
+| The stack won’t start | Run `docker compose ps -a` and `docker compose logs mysql migrate localstack queue-init`. Check whether another process is using port `8000` or `3306`. |
+| MySQL rejects the password | Make sure `.env` matches the accounts in your existing database. Editing `.env` alone doesn’t change those accounts. |
+| The survey is accepted but stays off the dashboard | Run `docker compose logs --tail=80 api worker localstack` to check the queue and worker. |
+
+### Reset the local database
+
+Use this only if you can discard the local data. The `-v` flag deletes the project’s volumes, including all local survey responses and the Trivy cache. MySQL starts from scratch with the current `.env`.
+
+```sh
+docker compose down -v
+docker compose up --build -d
+```
+
+### Remove rows left by failed smoke tests
+
+Connect to the running local database. Use your `DB_USER` if it differs from `pulsesurvey`, and enter `DB_PASSWORD` when prompted.
+
+```sh
+docker compose exec mysql mysql -u pulsesurvey -p pulsesurvey_db
+```
+
+Preview the matching rows first.
+
+```sql
+SELECT id, department, created_at
+FROM surveys
+WHERE REGEXP_LIKE(department, '^Smoke-test-[0-9a-f]{32}$', 'c');
+```
+
+If they’re all test rows, delete them.
+
+```sql
+DELETE FROM surveys
+WHERE REGEXP_LIKE(department, '^Smoke-test-[0-9a-f]{32}$', 'c');
+```
+
+## Maintenance
+
+### Update pinned build images
+
+The API and worker Dockerfiles use the same Python and uv image digests. To update a pin:
+
+1. Choose the new tag and run `docker buildx imagetools inspect IMAGE:TAG`.
+2. Copy the top-level digest so Docker can still select the image for each supported architecture.
+3. Update the tag and digest in both Dockerfiles, then run `./scripts/pre-push.sh`.
+
+The Docker builds still fetch Debian security packages from APT.

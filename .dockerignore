@@ -1,0 +1,13 @@
+**
+!app/
+!app/Dockerfile
+!app/pyproject.toml
+!app/uv.lock
+!app/*.py
+!app/*.html
+!worker/
+!worker/Dockerfile
+!worker/pyproject.toml
+!worker/uv.lock
+!worker/*.py
+!db_config.py

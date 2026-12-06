@@ -1,0 +1,207 @@
+# Set local database credentials in .env. Service settings are listed below.
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+      MYSQL_DATABASE: pulsesurvey_db
+      MYSQL_USER_FILE: /run/secrets/db_user
+      MYSQL_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - mysql_root_password
+      - db_user
+      - db_password
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--protocol=tcp", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  localstack:
+    image: localstack/localstack:3.7
+    environment:
+      SERVICES: sqs
+      DEFAULT_REGION: us-east-1
+    healthcheck:
+      test: ["CMD", "awslocal", "sqs", "list-queues"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  queue-init:
+    image: localstack/localstack:3.7
+    entrypoint: ["aws", "--endpoint-url", "http://localstack:4566", "sqs"]
+    command: ["create-queue", "--queue-name", "pulsesurvey-queue"]
+    environment:
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: localstack
+      AWS_SECRET_ACCESS_KEY: localstack
+    depends_on:
+      localstack:
+        condition: service_healthy
+
+  migrate:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    command: python migrate.py
+    environment:
+      DB_HOST: mysql
+      DB_NAME: pulsesurvey_db
+    secrets:
+      - db_user
+      - db_password
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  api:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    environment:
+      DB_HOST: mysql
+      DB_NAME: pulsesurvey_db
+      SQS_QUEUE_URL: http://localstack:4566/000000000000/pulsesurvey-queue
+      SQS_ENDPOINT_URL: http://localstack:4566
+      AWS_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+      # LocalStack accepts placeholder signing credentials.
+      AWS_ACCESS_KEY_ID: localstack
+      AWS_SECRET_ACCESS_KEY: localstack
+    secrets:
+      - db_user
+      - db_password
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      queue-init:
+        condition: service_completed_successfully
+    develop:
+      watch:
+        - action: sync
+          path: ./app/index.html
+          target: /app/index.html
+        - action: sync
+          path: ./app/manager.html
+          target: /app/manager.html
+        - action: sync+restart
+          path: ./app/main.py
+          target: /app/main.py
+        - action: sync+restart
+          path: ./db_config.py
+          target: /app/db_config.py
+        - action: rebuild
+          path: ./app/pyproject.toml
+        - action: rebuild
+          path: ./app/uv.lock
+        - action: rebuild
+          path: ./app/Dockerfile
+
+  worker:
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    environment:
+      DB_HOST: mysql
+      DB_NAME: pulsesurvey_db
+      SQS_QUEUE_URL: http://localstack:4566/000000000000/pulsesurvey-queue
+      SQS_ENDPOINT_URL: http://localstack:4566
+      AWS_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+      # LocalStack accepts placeholder signing credentials.
+      AWS_ACCESS_KEY_ID: localstack
+      AWS_SECRET_ACCESS_KEY: localstack
+    secrets:
+      - db_user
+      - db_password
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      queue-init:
+        condition: service_completed_successfully
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./worker/handler.py
+          target: /worker/handler.py
+        - action: sync+restart
+          path: ./db_config.py
+          target: /worker/db_config.py
+        - action: rebuild
+          path: ./worker/pyproject.toml
+        - action: rebuild
+          path: ./worker/uv.lock
+        - action: rebuild
+          path: ./worker/Dockerfile
+
+  checks:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+      target: checks
+    volumes:
+      - ./app:/workspace/app
+      - ./worker:/workspace/worker
+      - ./db_config.py:/workspace/db_config.py
+      - ./tests:/workspace/tests
+    command:
+      - sh
+      - -ec
+      - |
+        ruff format --no-cache --check app worker db_config.py tests
+        ruff check --no-cache app worker db_config.py tests
+        python -m unittest discover -s tests/unit -v
+
+  scan:
+    profiles: ["tools"]
+    image: aquasec/trivy:0.77.0
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        status=0
+        for image in "$$@"; do
+          trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$$image" || status=1
+        done
+        exit "$$status"
+      - scan
+      - "${COMPOSE_PROJECT_NAME}-api"
+      - "${COMPOSE_PROJECT_NAME}-worker"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - trivy_cache:/root/.cache/trivy
+
+# Compose reads these three values from .env and mounts them as files.
+secrets:
+  mysql_root_password:
+    environment: MYSQL_ROOT_PASSWORD
+  db_user:
+    environment: DB_USER
+  db_password:
+    environment: DB_PASSWORD
+
+volumes:
+  mysql_data:
+  trivy_cache:

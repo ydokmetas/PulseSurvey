@@ -1,0 +1,62 @@
+name: Pull request checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify PulseSurvey
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check formatting and lint
+        run: |
+          docker compose run --rm --build checks sh -ec '
+            ruff format --no-cache --check app worker db_config.py tests
+            ruff check --no-cache app worker db_config.py tests
+          '
+
+      - name: Run unit tests
+        run: docker compose run --rm checks python -m unittest discover -s tests/unit -v
+
+      - name: Create temporary database credentials
+        run: |
+          umask 077
+          {
+            printf 'DB_USER=pulsesurvey\n'
+            printf 'MYSQL_ROOT_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+            printf 'DB_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+          } > .env
+
+      - name: Validate Compose and build images
+        run: |
+          docker compose config --quiet
+          docker compose build
+
+      - name: Scan for fixable high and critical vulnerabilities
+        run: docker compose run --rm -e TRIVY_IGNORE_UNFIXED=true scan
+
+      - name: Check API health and survey processing
+        run: |
+          docker compose up -d --wait --wait-timeout 120 api worker
+          curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8000/health
+          docker compose exec -T api python - < tests/test_local_smoke.py
+
+      - name: Print Compose logs on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail=100
+
+      - name: Remove the CI stack and volumes
+        if: always()
+        run: docker compose down -v

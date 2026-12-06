@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>PulseSurvey - Manager Dashboard</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 700px; margin: 40px auto; padding: 0 20px; background: #f8fafc; color: #1e293b; }
+        .card { background: white; padding: 24px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 24px; }
+        h1, h2 { margin-top: 0; color: #0f172a; }
+        button { width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 14px; box-sizing: border-box; }
+        button { background: #16a34a; color: white; font-weight: bold; border: none; cursor: pointer; margin-top: 16px; }
+        button:hover { background: #15803d; }
+        table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        th, td { text-align: left; padding: 10px; border-bottom: 1px solid #e2e8f0; }
+        th { background: #f1f5f9; }
+    </style>
+</head>
+<body>
+    <h1>PulseSurvey</h1>
+
+    <div class="card">
+        <h2>Manager Dashboard</h2>
+        <button style="background:#2563eb; margin-top:0;" onclick="loadDashboard()">Refresh Summary</button>
+        <table>
+            <thead>
+                <tr>
+                    <th>Department</th>
+                    <th>Responses</th>
+                    <th>Avg Score</th>
+                    <th>Positive</th>
+                    <th>Neutral</th>
+                    <th>Needs Attention</th>
+                </tr>
+            </thead>
+            <tbody id="dashboard-body"></tbody>
+        </table>
+    </div>
+
+    <script>
+        function formatPercentage(count, total) {
+            return total > 0 ? `${((count / total) * 100).toFixed(1)}%` : "0.0%";
+        }
+
+        async function loadDashboard() {
+            const res = await fetch("/dashboard");
+            const data = await res.json();
+            const tbody = document.getElementById("dashboard-body");
+            const rows = data.departments.map(department => {
+                const row = document.createElement("tr");
+                const name = document.createElement("strong");
+                name.textContent = department.department;
+                row.insertCell().append(name);
+
+                const total = department.total_responses;
+                const values = [
+                    total,
+                    `${department.avg_score} / 5.0`,
+                    formatPercentage(department.positive_count, total),
+                    formatPercentage(department.neutral_count, total),
+                    formatPercentage(department.attention_count, total)
+                ];
+                for (const value of values) {
+                    row.insertCell().textContent = value;
+                }
+                return row;
+            });
+            tbody.replaceChildren(...rows);
+        }
+        loadDashboard();
+    </script>
+</body>
+</html>
