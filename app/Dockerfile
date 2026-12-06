@@ -35,6 +35,7 @@ RUN useradd -m appuser && chown appuser:appuser /app
 
 COPY --from=builder /app/.venv /app/.venv
 COPY --chown=appuser:appuser app/main.py app/migrate.py app/index.html app/manager.html db_config.py ./
+ADD --chmod=0444 https://truststore.pki.rds.amazonaws.com/eu-central-1/eu-central-1-bundle.pem /app/rds-ca.pem
 
 ENV PATH="/app/.venv/bin:$PATH"
 USER appuser
