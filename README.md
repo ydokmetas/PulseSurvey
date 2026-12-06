@@ -1,5 +1,43 @@
 # PulseSurvey
 
+## Local architecture
+
+```mermaid
+flowchart LR
+    SurveyTaker["Survey taker"] -->|Submit survey| LocalAPI
+    Manager["Manager"] -->|View dashboard| LocalAPI
+    subgraph Compose["Docker Compose"]
+        LocalAPI["FastAPI container"]
+        LocalQueue["LocalStack SQS queue"]
+        LocalWorker["Worker container"]
+        LocalDB["MySQL container"]
+        LocalAPI -->|Enqueue| LocalQueue
+        LocalWorker -->|Poll for surveys| LocalQueue
+        LocalWorker -->|Save responses| LocalDB
+        LocalAPI -->|Read dashboard totals| LocalDB
+    end
+```
+
+## AWS cloud architecture
+
+The planned deployment runs in Frankfurt (`eu-central-1`).
+
+```mermaid
+flowchart LR
+    SurveyTaker["Survey taker"] -->|Submit survey| Gateway
+    Manager["Manager"] -->|View dashboard| Gateway
+    Gateway["API Gateway HTTPS endpoint"] -->|VPC link| LoadBalancer
+    subgraph VPC["Private subnets"]
+        LoadBalancer["Internal Application Load Balancer"] --> CloudAPI["FastAPI on ECS Fargate"]
+        Lambda["Lambda worker"] -->|Save responses| CloudDB["RDS MySQL"]
+        CloudAPI -->|Read dashboard totals| CloudDB
+    end
+    CloudAPI -->|Enqueue through a VPC endpoint| CloudQueue["Amazon SQS"]
+    CloudQueue -->|Trigger processing| Lambda
+```
+
+GitHub Actions will build and push the API image to ECR and package the worker for Lambda. Terraform manages the AWS infrastructure and stores its state in a private S3 bucket.
+
 ## Run locally
 
 See [Local Development](DEVELOPMENT.md) for setup, the survey walkthrough, and the smoke test to run before pushing changes.
