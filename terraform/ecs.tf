@@ -12,11 +12,11 @@ variable "api_image_digest" {
 variable "api_desired_count" {
   description = "Number of Fargate API tasks. Use zero while running the first database migration."
   type        = number
-  default     = 1
+  default     = 2
 
   validation {
-    condition     = var.api_desired_count >= 0 && floor(var.api_desired_count) == var.api_desired_count
-    error_message = "API desired count must be a nonnegative integer."
+    condition     = var.api_desired_count == 0 || (var.api_desired_count >= 2 && floor(var.api_desired_count) == var.api_desired_count)
+    error_message = "API desired count must be zero for the initial migration or an integer of at least two."
   }
 }
 
@@ -101,6 +101,7 @@ resource "aws_ecs_service" "api" {
 
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
+  availability_zone_rebalancing      = "ENABLED"
   wait_for_steady_state              = true
   health_check_grace_period_seconds  = 30
 

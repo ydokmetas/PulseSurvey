@@ -69,7 +69,10 @@ network=$(jq -ec .network_configuration <<< "$release")
 if [[ "$desired_count" == 0 ]]; then
     task_definition=$(jq -er .task_definition_arn <<< "$release")
     run_api_task python migrate.py
-    desired_count=1
+fi
+
+if (( desired_count < 2 )); then
+    desired_count=2
 fi
 
 apply_stack -var="api_image_digest=$digest" -var="api_desired_count=$desired_count"

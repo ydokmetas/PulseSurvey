@@ -177,6 +177,19 @@ runs the database migration before the first ECS startup, and tests that a
 survey reaches the dashboard. It prints the public app URL when it finishes.
 Open `/user` for the survey or `/manager` for the dashboard.
 
+### Check which ECS task handled a survey
+
+In the Frankfurt AWS Console, open **ECS → Clusters → pulsesurvey →
+pulsesurvey-api → Tasks**. Confirm that two tasks are running and check their
+Availability Zones. In **EC2 → Target Groups → pulsesurvey-api → Targets**,
+confirm that both targets are healthy.
+
+Submit several test surveys, then open **CloudWatch → Logs → Log groups →
+/ecs/pulsesurvey-api**. Each `api/api/<task-id>` stream belongs to one task.
+Look for successful `POST /survey` requests in both streams. The load balancer
+shares traffic across healthy targets, so consecutive submissions can reach
+the same task.
+
 ### Tear down the AWS stack
 
 Sign in and initialize Terraform as shown above if you’re in a fresh checkout
