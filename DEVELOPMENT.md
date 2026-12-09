@@ -199,6 +199,28 @@ Look for successful `POST /survey` requests in both streams. The load balancer
 shares traffic across healthy targets, so consecutive submissions can reach
 the same task.
 
+### Find bottlenecks in AWS
+
+Terraform creates the [PulseSurvey CloudWatch dashboard](https://eu-central-1.console.aws.amazon.com/cloudwatch/home?region=eu-central-1#dashboards/dashboard/pulsesurvey) with the app stack. For a load test, select the test’s time range and keep the one-minute resolution.
+
+| Where | What to watch | Main fix |
+| --- | --- | --- |
+| API Gateway | **4xx and 5xx**. Check access logs for the exact count of HTTP `429` responses. | Check the Frankfurt throttling quota and request an increase if needed. |
+| ECS API | **ALB requests per task**, **ALB p95 response time**, and **ECS CPU and memory utilization**. | Measure capacity per task, tune the autoscaling ceiling, and start extra tasks before a planned spike. |
+| SQS and Lambda | **Oldest message age**, **visible backlog**, and **Lambda errors and throttles**. | Batch database writes and tune Lambda concurrency so the queue drains without overwhelming MySQL. |
+| RDS MySQL | **Write latency**, **database connections**, and **CPU utilization**. | Use multi-row inserts, cap concurrent writers, and resize the database if it remains saturated. |
+| Manager dashboard | **p95 response latency for `GET /dashboard`** in API Gateway access logs. The ALB p95 widget covers all routes. | Maintain per-department totals if aggregating raw responses becomes slow. |
+
+For route-level detail, open **CloudWatch → Logs Insights**, select
+`/aws/apigateway/pulsesurvey`, and run this query. It shows accepted
+submissions (`POST /survey`, HTTP `202`), throttles (`429`), and dashboard
+latency in milliseconds.
+
+```text
+filter routeKey = "POST /survey" or routeKey = "GET /dashboard"
+| stats count(*) as requests, pct(responseLatency, 95) as p95_ms by bin(1m), routeKey, status
+```
+
 ### Tear down the AWS stack
 
 Sign in and initialize Terraform as shown above if you’re in a fresh checkout
