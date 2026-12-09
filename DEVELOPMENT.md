@@ -167,6 +167,10 @@ Deploy from a clean checkout of the commit you want to release. The script
 tags the API image with that commit’s SHA and reuses the image if it already
 exists in ECR.
 
+Start Docker Desktop or your Docker engine before a first deploy or a deploy
+of a commit that needs a new image. The deploy script checks that Docker
+responds before creating a fresh stack and before building a missing image.
+
 ```sh
 sh scripts/build-lambda-worker.sh
 bash scripts/deploy-aws.sh
@@ -176,6 +180,11 @@ The script applies the Terraform stack, publishes the API image as needed,
 runs the database migration before the first ECS startup, and tests that a
 survey reaches the dashboard. It prints the public app URL when it finishes.
 Open `/user` for the survey or `/manager` for the dashboard.
+
+If a first deploy stops after Terraform prints the URL, the endpoint can
+return HTTP `503` until an ECS task is healthy. If Docker failed, start it
+and rerun `bash scripts/deploy-aws.sh` from the same checkout. Terraform
+reuses the resources already in state.
 
 ### Check API autoscaling
 
