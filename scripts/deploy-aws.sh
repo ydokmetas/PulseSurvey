@@ -7,6 +7,17 @@ tf=(terraform -chdir=terraform)
 work_dir=$(mktemp -d)
 trap 'rm -rf "$work_dir"' EXIT
 
+require_docker() {
+    if ! command -v docker >/dev/null; then
+        echo "Docker is required to build and push the API image. Install Docker and rerun this script." >&2
+        return 1
+    fi
+    if ! docker info >/dev/null; then
+        echo "Docker is installed but its engine is unreachable. Start Docker Desktop or your Docker engine, wait until it is ready, then rerun this script." >&2
+        return 1
+    fi
+}
+
 apply_stack() {
     "${tf[@]}" plan -input=false -lock-timeout=5m -out="$work_dir/deploy.tfplan" "$@"
     "${tf[@]}" apply -input=false -lock-timeout=5m "$work_dir/deploy.tfplan"
@@ -34,6 +45,7 @@ run_api_task() {
 stack=$("${tf[@]}" output -json)
 desired_count=$(jq -r '.ecs_release.value.desired_count // 0' <<< "$stack")
 if [[ $(jq -r '.api_repository_url.value // empty' <<< "$stack") == "" ]]; then
+    require_docker
     apply_stack
 fi
 
@@ -47,6 +59,7 @@ if ! digest=$(aws ecr describe-images --repository-name "$repository_name" \
         cat "$image_error" >&2
         exit 1
     fi
+    require_docker
     aws ecr get-login-password | docker login --username AWS --password-stdin "${repository%%/*}"
     docker build --platform linux/arm64 --file app/Dockerfile --tag "$repository:$image_tag" .
     docker push "$repository:$image_tag"
