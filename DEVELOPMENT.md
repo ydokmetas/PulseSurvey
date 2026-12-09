@@ -177,6 +177,15 @@ runs the database migration before the first ECS startup, and tests that a
 survey reaches the dashboard. It prints the public app URL when it finishes.
 Open `/user` for the survey or `/manager` for the dashboard.
 
+### Check API autoscaling
+
+In the Frankfurt ECS console, open **Clusters → pulsesurvey → pulsesurvey-api →
+Service auto scaling** to see the scaling policy and its activity. ECS runs
+between two and six API tasks by default. The policy targets an average of
+600 ALB requests per task per minute as a starting point for load testing.
+Tune `api_max_task_count` and `api_requests_per_task_per_minute` in Terraform
+after measuring the API under load.
+
 ### Check which ECS task handled a survey
 
 In the Frankfurt AWS Console, open **ECS → Clusters → pulsesurvey →

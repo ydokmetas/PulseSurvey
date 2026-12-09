@@ -71,11 +71,7 @@ if [[ "$desired_count" == 0 ]]; then
     run_api_task python migrate.py
 fi
 
-if (( desired_count < 2 )); then
-    desired_count=2
-fi
-
-apply_stack -var="api_image_digest=$digest" -var="api_desired_count=$desired_count"
+apply_stack -var="api_image_digest=$digest" -var="api_desired_count=2"
 release=$("${tf[@]}" output -json ecs_release)
 task_definition=$(jq -er .task_definition_arn <<< "$release")
 service=$(jq -er .service_name <<< "$release")
